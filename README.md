@@ -195,3 +195,7 @@ Tests use temporary repositories and fake workers, not real agents.
 Helper/launcher coverage must remain at least 90%. npm/TypeScript tests require
 Node.js and npm (CI uses Node 22), plus npm registry access for the initial
 compiler download; dependencies and caches stay in temporary test directories.
+
+## License
+
+Wayfinder is licensed under the [MIT License](LICENSE).
