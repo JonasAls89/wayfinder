@@ -10,6 +10,7 @@ import yaml
 
 from scripts.helper import BUNDLE, main
 from wayfinder.config import Config
+from wayfinder.execution import git, state_path
 from wayfinder.guardrails import _links, check
 
 
@@ -112,7 +113,7 @@ def test_installed_bundle_uses_own_environment_and_assets(tmp_path, repo_factory
     assert not (target / "INTENT.md").exists()
     repository = repo_factory([[], ["wi-01"]])
 
-    def invoke(*arguments):
+    def invoke(*arguments, checkout=repository):
         outcome = subprocess.run(
             [
                 "uv",
@@ -124,7 +125,7 @@ def test_installed_bundle_uses_own_environment_and_assets(tmp_path, repo_factory
                 str(bundle / "scripts/helper.py"),
                 *arguments,
                 "--path",
-                str(repository),
+                str(checkout),
             ],
             cwd=target,
             env=environment,
@@ -135,15 +136,36 @@ def test_installed_bundle_uses_own_environment_and_assets(tmp_path, repo_factory
         assert outcome.returncode == 0, outcome.stdout + outcome.stderr
         return outcome.stdout
 
+    linked = tmp_path / "linked status checkout"
+    result = git(["worktree", "add", "--detach", str(linked)], repository)
+    assert result.returncode == 0, result.stderr
+    (linked / "docs/work/_index.md").unlink()
+    item = repository / "docs/work/wi-01.md"
+    item.write_text(item.read_text().replace("Add item wi-01", "Latest approved title"))
     invoke("init")
     commit(repository, ".")
+    legacy = repository / ".wayfinder/execution/approval.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("untouched legacy approval")
     invoke("worktrees", "--approve", "--yes")
+    assert legacy.read_text() == "untouched legacy approval"
+    before = invoke("status", checkout=linked)
+    assert "wi-01 [pending]: Latest approved title" in before
+    assert "wi-02 [pending]" in before
+    assert "prerequisites: wi-01" in before
+    assert not list(state_path(repository, "approval.json").parent.glob("*/run.json"))
     invoke("worktrees", "--create", "--yes")
     invoke("run", "--dry-run", "--runner-command", worker)
     output = invoke("run", "--yes", "--runner-command", worker)
     assert "waiting for manual commits" in output
-    state_file = next((repository / ".wayfinder/execution").glob("*/run.json"))
-    state = json.loads(state_file.read_text())
+    state_file = next(state_path(repository, "approval.json").parent.glob("*/run.json"))
+    state_bytes = state_file.read_bytes()
+    status = invoke("status", checkout=linked)
+    assert status == invoke("status")
+    assert "wi-01 [done]: Latest approved title" in status
+    assert "waiting for manual commits in prerequisites: wi-01" in status
+    assert state_file.read_bytes() == state_bytes
+    state = json.loads(state_bytes)
     assert state["items"]["wi-01"]["status"] == "done"
     assert state["items"]["wi-02"]["status"] == "pending"
     first = Path(state["items"]["wi-01"]["path"])
@@ -155,6 +177,26 @@ def test_installed_bundle_uses_own_environment_and_assets(tmp_path, repo_factory
     assert (second / "wi-01.txt").is_file()
     assert not (repository / "wi-01.txt").exists()
     assert not (repository / ".venv").exists()
+
+    completed = state_file.read_bytes()
+    item.write_text(item.read_text().replace("Latest approved title", "Revised title"))
+    commit(repository, "docs/work/wi-01.md")
+    assert "wi-01 [done]: Latest approved title" in invoke("status", checkout=linked)
+    invoke("worktrees", "--approve", "--yes")
+    assert "wi-01 [pending]: Revised title" in invoke("status", checkout=linked)
+    assert state_file.read_bytes() == completed
+
+
+def test_status_does_not_share_state_with_a_separate_clone(repo_factory, tmp_path, capsys):
+    root = repo_factory()
+    assert main(["worktrees", "--approve", "--yes", "--path", str(root)]) == 0
+    capsys.readouterr()
+    clone = tmp_path / "separate clone"
+    result = git(["clone", "--local", str(root), str(clone)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert main(["status", "--path", str(clone)]) == 1
+    assert "No reviewed execution approval" in capsys.readouterr().err
+    assert not state_path(clone, "approval.json").parent.exists()
 
 
 def test_private_helper_confirmation_and_error_paths(repo_factory, worker, monkeypatch, capsys):
