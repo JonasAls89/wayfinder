@@ -141,22 +141,37 @@ committed changes. The confirmed orchestrator integrates those prerequisite
 branches; implementation agents never commit, push or merge. Guardrails are
 best-effort, not a sandbox: unattended Copilot CLI has shell access.
 
-State, approvals, worktree ownership and logs are local under
-`.wayfinder/execution/`; keep them out of commits. Each worktree has an untracked
-`.wayfinder/BRIEF.md`. Branches retain categorized intent-based names with a
-snapshot suffix. Existing unowned branches/paths are collisions, not opportunities
+State, approvals, worktree ownership and logs live under `wayfinder/execution/`
+in [Git's common directory](src/wayfinder/execution.py). Linked worktrees of one
+clone share this state without a symlink; separate clones do not. Each worktree
+still has its own untracked `.wayfinder/BRIEF.md`. Branches retain categorized
+intent-based names with a snapshot suffix, and worktree paths are based on the
+main checkout. Existing unowned branches/paths are collisions, not opportunities
 for reset, deletion or automatic adoption ([worktree helpers](src/wayfinder/worktrees.py)).
-Concurrent mutations are locked; check for active helpers/workers before
+Concurrent mutations share a lock; check for active helpers/workers before
 explicitly removing an abandoned lock. A failed or interrupted worker is retried
 only after another confirmed run; logs and existing changes remain available.
+
+To see the latest approved backlog and its recorded item status from any
+checkout, use the [read-only helper](scripts/helper.py). Replace the placeholder
+with the absolute path to the installed plugin bundle:
+
+```sh
+uv run --project "<plugin-root>" --locked python "<plugin-root>/scripts/helper.py" status
+```
+
+The view shows the approved snapshot, not drafts on the calling branch. It does
+not approve, create or run anything.
 
 ### Existing repositories
 
 Init skips existing files; a skip is not an upgrade. The skill proposes confirmed
 edits for outdated sections, including adding managed context markers when absent.
 Reviewed plans and work items live under `docs/work/`, not `.wayfinder/plan/`.
-Execution requires that current reviewed handoff and uses local state under
-`.wayfinder/execution/`.
+Execution requires that current reviewed handoff. Switching to shared state
+requires fresh approval; old checkout-local records stay untouched. If an
+existing worktree or branch collides, resolve it explicitly before creating
+worktrees for that snapshot.
 
 The current-only support policy is in
 [ADR 0018](docs/adr/0018-current-workflow-only.md); the setup scope is in
