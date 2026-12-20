@@ -22,8 +22,10 @@ from wayfinder.execution import (  # noqa: E402
     git_root,
     load_plan,
     mutation_lock,
+    read_approval,
     require_approval,
     require_committed,
+    state_path,
 )
 from wayfinder.scaffold import scaffold  # noqa: E402
 
@@ -34,7 +36,7 @@ if wayfinder.__file__ is None or not Path(wayfinder.__file__).resolve().is_relat
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     commands = result.add_subparsers(dest="action", required=True)
-    for action in ("init", "context", "worktrees", "run"):
+    for action in ("init", "context", "worktrees", "run", "status"):
         command = commands.add_parser(action)
         command.add_argument("--path", type=Path, default=Path.cwd())
         if action == "init":
@@ -47,7 +49,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--approve", action="store_true")
             command.add_argument("--create", action="store_true")
             command.add_argument("--yes", action="store_true")
-        else:
+        elif action == "run":
             command.add_argument("--dry-run", action="store_true")
             command.add_argument("--yes", action="store_true")
             command.add_argument("--only", action="append")
@@ -72,6 +74,20 @@ def show_proposals(props: list[worktrees.Proposal]) -> None:
     for prop in props:
         print(f"{prop.item.id}: {prop.item.title}\n  {shlex.join(prop.command)}")
         print(f"  verify: {prop.item.verify_command}; prerequisites: {prop.item.depends_on}")
+
+
+def show_status(root: Path) -> None:
+    approval = read_approval(root)
+    state = runner.saved_state(approval, state_path(root, f"{approval.digest}/run.json"))
+    print(f"{approval.goal}\nsnapshot: {approval.digest}\nbase: {approval.base}")
+    for item in approval.items:
+        run = state.items.get(item.id)
+        status = run.status if run else runner.PENDING
+        print(f"{item.id} [{status}]: {item.title}")
+        if item.depends_on:
+            print(f"  prerequisites: {', '.join(item.depends_on)}")
+        if run and run.detail:
+            print(f"  {run.detail}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -108,6 +124,9 @@ def main(argv: list[str] | None = None) -> int:
             print("context guardrails passed")
             return 0
         root = git_root(root)
+        if args.action == "status":
+            show_status(root)
+            return 0
         if args.action == "run":
             cfg = Config(runner_command=args.runner_command, max_concurrency=args.max_concurrency)
         validate(root, cfg)
@@ -138,13 +157,13 @@ def main(argv: list[str] | None = None) -> int:
                 print("preview only; no approval or worktree creation")
             return 0
         require_approval(root, plan)
-        state_path = plan.runtime_path(root, "run.json")
+        run_path = plan.runtime_path(root, "run.json")
         only = (
             [part.strip() for group in args.only for part in group.split(",")]
             if args.only
             else None
         )
-        prepared = runner.prepare_run(plan, state_path, only=only)
+        prepared = runner.prepare_run(plan, run_path, only=only)
         show_proposals([prop for prop in props if prop.item.id in prepared.selected])
         for number, wave in enumerate(prepared.waves, 1):
             print(f"wave {number}: {', '.join(wave)}")
@@ -160,15 +179,15 @@ def main(argv: list[str] | None = None) -> int:
         with mutation_lock(root):
             validate(root, cfg)
             require_approval(root, plan)
-            state = runner.saved_state(plan, state_path)
-            prepared = runner.prepare_run(plan, state_path, only=only)
+            state = runner.saved_state(plan, run_path)
+            prepared = runner.prepare_run(plan, run_path, only=only)
             state = runner.run_plan(
                 plan,
                 props,
                 root,
                 cfg,
                 state,
-                state_path,
+                run_path,
                 on_update=lambda item_id, run: print(f"{item_id} [{run.status}]: {run.detail}"),
                 only=prepared.selected,
             )
