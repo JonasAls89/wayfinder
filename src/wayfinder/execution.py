@@ -21,6 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from wayfinder.config import Config
 
 INDEX = "docs/work/_index.md"
+BRIEF_PATH = ".wayfinder/BRIEF.md"
+_CHECKOUT_RUNTIME_DIRS = (".wayfinder/", ".automagic/")
 GUIDANCE = (
     "AGENTS.md",
     "GLOSSARY.md",
@@ -49,6 +51,13 @@ def git_root(start: Path) -> Path:
     return Path(result.stdout.strip()).resolve()
 
 
+def git_common_dir(root: Path) -> Path:
+    result = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], root)
+    if result.returncode:
+        raise RuntimeError(f"Cannot locate Git's common directory: {result.stderr.strip()}")
+    return Path(result.stdout.rstrip("\n")).resolve(strict=True)
+
+
 def repository_path(root: Path, relative: str) -> Path:
     parts = PurePosixPath(relative).parts
     if (
@@ -68,9 +77,10 @@ def repository_path(root: Path, relative: str) -> Path:
 
 
 def state_path(root: Path, relative: str) -> Path:
-    path = repository_path(root, f".automagic/execution/{relative}")
+    common = git_common_dir(root)
+    path = repository_path(common, f"wayfinder/execution/{relative}")
     for parent in (path, *path.parents):
-        if parent == root:
+        if parent == common:
             break
         if parent.is_symlink():
             raise ValueError(f"Execution state cannot use symlinks: {parent}")
@@ -116,8 +126,8 @@ class Metadata(BaseModel):
     @field_validator("*")
     @classmethod
     def nonempty_strings(cls, value: object) -> object:
-        if isinstance(value, list):
-            if any(isinstance(item, str) and not item.strip() for item in value):
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            if any(not item.strip() for item in value):
                 raise ValueError("List entries must not be blank")
             if len(value) != len(set(value)):
                 raise ValueError("List entries must be distinct")
@@ -158,10 +168,18 @@ class Index(Metadata):
     blockers: list[str]
 
 
+class ApprovedItem(Metadata):
+    id: str = Field(pattern=_ID)
+    title: str = Field(min_length=1)
+    depends_on: list[str]
+
+
 class Approval(Metadata):
     schema_version: Literal[1]
     digest: str = Field(pattern=r"^[a-f0-9]{64}$")
     base: str = Field(pattern=r"^[a-f0-9]{40,64}$")
+    goal: str = Field(min_length=1)
+    items: list[ApprovedItem]
 
 
 def context_paths(index: Index, inputs: dict[str, bytes], item: WorkItem) -> set[str]:
@@ -221,7 +239,7 @@ def load_plan(root: Path, cfg: Config | None = None) -> Plan:
         raise ValueError(f"Resolve design blockers with external grilling: {index.blockers}")
     read("INTENT.md")
     for relative in index.sources:
-        if relative.startswith(".automagic/"):
+        if relative.startswith(_CHECKOUT_RUNTIME_DIRS):
             raise ValueError(f"Runtime state is not a design input: {relative}")
         read(relative)
     for relative in GUIDANCE:
@@ -242,8 +260,8 @@ def load_plan(root: Path, cfg: Config | None = None) -> Plan:
             target = repository_path(root, name)
             if (
                 target.is_dir()
-                or name == ".automagic/BRIEF.md"
-                or name.startswith(".automagic/execution/")
+                or name in {BRIEF_PATH, ".automagic/BRIEF.md"}
+                or name.startswith((".wayfinder/execution/", ".automagic/execution/"))
             ):
                 raise ValueError(f"{item.id}: declare individual non-runtime files: {name}")
         evidence = [read(name) for name in item.verify_sources]
@@ -323,15 +341,31 @@ def require_committed(root: Path, plan: Plan) -> None:
 
 def approve(root: Path, plan: Plan) -> None:
     require_committed(root, plan)
-    approval = Approval(schema_version=1, digest=plan.digest, base=plan.base)
+    approval = Approval(
+        schema_version=1,
+        digest=plan.digest,
+        base=plan.base,
+        goal=plan.goal,
+        items=[
+            ApprovedItem(id=item.id, title=item.title, depends_on=item.depends_on)
+            for item in plan.items
+        ],
+    )
     atomic_write(state_path(root, "approval.json"), approval.model_dump_json(indent=2) + "\n")
 
 
-def require_approval(root: Path, plan: Plan) -> None:
+def read_approval(root: Path) -> Approval:
     path = state_path(root, "approval.json")
-    if not path.is_file():
-        raise ValueError("No reviewed execution approval; use worktrees to approve this snapshot")
-    approval = Approval.model_validate_json(path.read_text())
+    try:
+        return Approval.model_validate_json(path.read_text())
+    except FileNotFoundError as exc:
+        raise ValueError(
+            "No reviewed execution approval; use worktrees to approve a snapshot"
+        ) from exc
+
+
+def require_approval(root: Path, plan: Plan) -> None:
+    approval = read_approval(root)
     if approval.digest != plan.digest or approval.base != plan.base:
         raise ValueError("Approved inputs changed; review and approve a new execution snapshot")
     require_committed(root, plan)

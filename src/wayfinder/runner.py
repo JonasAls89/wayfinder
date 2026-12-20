@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from wayfinder.config import Config
 from wayfinder.execution import (
+    BRIEF_PATH,
+    Approval,
     Plan,
     WorkItem,
     atomic_write,
@@ -31,10 +33,8 @@ DONE: Final = "done"
 FAILED: Final = "failed"
 BLOCKED: Final = "blocked"
 RunStatus = Literal["pending", "running", "done", "failed", "blocked"]
-BRIEF_PATH = ".automagic/BRIEF.md"
-
 PROMPT = (
-    "Read .automagic/BRIEF.md and AGENTS.md (if present). Implement only the work item "
+    f"Read {BRIEF_PATH} and AGENTS.md (if present). Implement only the work item "
     "described in the brief; do not expand scope. Run the project's quality gates, then leave "
     "your changes in the worktree for human review and commit grouping. Preserve existing "
     "staging. Do not stage, commit, push, merge, rebase or switch branches."
@@ -68,7 +68,7 @@ class RunError(RuntimeError):
     pass
 
 
-def saved_state(plan: Plan, path: Path) -> RunState:
+def saved_state(plan: Plan | Approval, path: Path) -> RunState:
     state = RunState.load(path) if path.exists() else RunState(snapshot=plan.digest)
     if state.snapshot != plan.digest or set(state.items) - {item.id for item in plan.items}:
         raise RunError("Run state does not match the approved snapshot")
