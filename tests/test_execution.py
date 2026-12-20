@@ -9,6 +9,7 @@ from wayfinder.execution import (
     INDEX,
     approve,
     atomic_write,
+    git,
     load_plan,
     mutation_lock,
     repository_path,
@@ -23,9 +24,21 @@ def replace(root, name, before, after):
     path.write_text(path.read_text().replace(before, after))
 
 
-def test_runtime_state_uses_wayfinder_directory(tmp_path):
-    assert state_path(tmp_path, "run.json") == tmp_path / ".wayfinder/execution/run.json"
-    assert list(tmp_path.iterdir()) == []
+def test_linked_worktree_shares_paths_and_mutation_lock(repo_factory, tmp_path):
+    root = repo_factory()
+    linked = tmp_path / "linked checkout"
+    result = git(["worktree", "add", "--detach", str(linked)], root)
+    assert result.returncode == 0, result.stderr
+    plan = load_plan(root)
+    assert worktrees.propose(plan, linked) == worktrees.propose(plan, root)
+    expected = root / ".git/wayfinder/execution/mutation.lock"
+    assert state_path(linked, "mutation.lock") == expected
+    assert not expected.parent.exists()
+    with mutation_lock(root):
+        assert expected.is_file()
+        with pytest.raises(RuntimeError, match="locked"), mutation_lock(linked):
+            pytest.fail("acquired an existing lock from a linked worktree")
+    assert not expected.exists()
 
 
 def test_snapshot_requires_helper_approval_and_committed_inputs(repo_factory, commit):
@@ -181,21 +194,19 @@ def test_invalid_paths(tmp_path, path):
         repository_path(tmp_path, path)
 
 
-def test_symlink_escape_state_lock_and_atomic_cleanup(tmp_path):
-    root = tmp_path / "repo"
-    root.mkdir()
+def test_symlink_escape_and_atomic_cleanup(repo_factory, tmp_path):
+    root = repo_factory()
     (root / "escape").symlink_to(tmp_path)
     with pytest.raises(ValueError, match="escapes"):
         repository_path(root, "escape/file")
-    with mutation_lock(root), pytest.raises(RuntimeError, match="locked"), mutation_lock(root):
-        pytest.fail("acquired an existing lock")
-    assert not state_path(root, "mutation.lock").exists()
     destination = root / "write/file"
     atomic_write(destination, "first")
     atomic_write(destination, "second")
     assert destination.read_text() == "second"
     assert list(destination.parent.iterdir()) == [destination]
-    (root / ".wayfinder/execution/link").symlink_to(root / "write")
+    shared = state_path(root, "link")
+    shared.parent.mkdir(parents=True)
+    shared.symlink_to(root / ".git")
     with pytest.raises(ValueError, match="symlinks"):
         state_path(root, "link/file")
 
