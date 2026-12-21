@@ -163,6 +163,13 @@ uv run --project "<plugin-root>" --locked python "<plugin-root>/scripts/helper.p
 The view shows the approved snapshot, not drafts on the calling branch. It does
 not approve, create or run anything.
 
+As each item passes verification, the [helper](scripts/helper.py) prints a
+**How to test** card: the worktree, the passing command, and any approved
+manual smoke-test steps with their expected result. Wayfinder does not run the
+manual steps. The status view shows the verified count, item states and next
+actions, and retains the cards for review later. Older approval records without
+the command still work; reapprove the same snapshot to populate the full card.
+
 ### Existing repositories
 
 Init skips existing files; a skip is not an upgrade. The skill proposes confirmed

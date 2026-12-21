@@ -18,6 +18,7 @@ import wayfinder  # noqa: E402
 from wayfinder import guardrails, runner, worktrees  # noqa: E402
 from wayfinder.config import Config  # noqa: E402
 from wayfinder.execution import (  # noqa: E402
+    ApprovedItem,
     approve,
     git_root,
     load_plan,
@@ -76,18 +77,53 @@ def show_proposals(props: list[worktrees.Proposal]) -> None:
         print(f"  verify: {prop.item.verify_command}; prerequisites: {prop.item.depends_on}")
 
 
+def show_progress(state: runner.RunState, total: int) -> None:
+    verified = sum(run.status == runner.DONE for run in state.items.values())
+    print(f"{verified} of {total} verified", flush=True)
+
+
+def show_review(item: ApprovedItem, run: runner.ItemRun) -> None:
+    print(f"\nHow to test {item.id}: {item.title}")
+    print(f"  Worktree: {run.path}")
+    if item.verify_command:
+        print(f"  Automated verification passed: {item.verify_command}")
+    else:
+        print("  Automated verification passed; command unavailable in this approval record.")
+    if item.manual_check:
+        print("  Manual check (not run by Wayfinder):")
+        for number, step in enumerate(item.manual_check.steps, 1):
+            print(f"    {number}. {step}")
+        print(f"    Expected: {item.manual_check.expected}")
+    else:
+        print("  No manual check recorded in the approved handoff.")
+    print("  Next: review the changes and commit them if you approve.", flush=True)
+
+
 def show_status(root: Path) -> None:
     approval = read_approval(root)
     state = runner.saved_state(approval, state_path(root, f"{approval.digest}/run.json"))
     print(f"{approval.goal}\nsnapshot: {approval.digest}\nbase: {approval.base}")
+    show_progress(state, len(approval.items))
+    reviews: list[tuple[ApprovedItem, runner.ItemRun]] = []
     for item in approval.items:
         run = state.items.get(item.id)
         status = run.status if run else runner.PENDING
-        print(f"{item.id} [{status}]: {item.title}")
-        if item.depends_on:
-            print(f"  prerequisites: {', '.join(item.depends_on)}")
-        if run and run.detail:
-            print(f"  {run.detail}")
+        if run and status == runner.DONE:
+            action = "review card below"
+            reviews.append((item, run))
+        elif run and run.detail:
+            action = run.detail
+        elif status == runner.RUNNING:
+            action = "verification pending"
+        elif item.depends_on:
+            action = f"prerequisites: {', '.join(item.depends_on)}"
+        else:
+            action = "ready for a confirmed run"
+        print(f"{item.id} [{status}]: {item.title} | {action}")
+        if run and run.log and status == runner.FAILED:
+            print(f"  log: {run.log}")
+    for item, run in reviews:
+        show_review(item, run)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -181,6 +217,14 @@ def main(argv: list[str] | None = None) -> int:
             require_approval(root, plan)
             state = runner.saved_state(plan, run_path)
             prepared = runner.prepare_run(plan, run_path, only=only)
+            items = {item.id: item for item in plan.items}
+
+            def on_update(item_id: str, run: runner.ItemRun) -> None:
+                print(f"{item_id} [{run.status}]: {run.detail}", flush=True)
+                if run.status == runner.DONE:
+                    show_progress(state, len(items))
+                    show_review(items[item_id], run)
+
             state = runner.run_plan(
                 plan,
                 props,
@@ -188,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
                 cfg,
                 state,
                 run_path,
-                on_update=lambda item_id, run: print(f"{item_id} [{run.status}]: {run.detail}"),
+                on_update=on_update,
                 only=prepared.selected,
             )
         for item_id, run in state.items.items():

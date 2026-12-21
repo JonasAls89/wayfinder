@@ -13,6 +13,8 @@ disable-model-invocation: true
    one context window (about 40,000 tokens) and a review (about 400 changed lines).
    Show each item's deliverable, acceptance criteria, exact allowed files,
    genuine prerequisites, and verification command with its repository evidence.
+   Include a manual smoke test with concrete steps and an observable result
+   for each item where a human can usefully try the changed behavior.
    Ask for a documented command when missing; never assume a successful default.
    Record required runtimes, dependency setup commands and their working
    directories in each item's body, backed by declared repository sources.

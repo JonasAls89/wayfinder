@@ -141,7 +141,16 @@ def test_installed_bundle_uses_own_environment_and_assets(tmp_path, repo_factory
     assert result.returncode == 0, result.stderr
     (linked / "docs/work/_index.md").unlink()
     item = repository / "docs/work/wi-01.md"
-    item.write_text(item.read_text().replace("Add item wi-01", "Latest approved title"))
+    item.write_text(
+        item.read_text()
+        .replace("Add item wi-01", "Latest approved title")
+        .replace(
+            "\n```\n",
+            '\nmanual_check = { steps = ["Open wi-01.txt"], '
+            'expected = "The file contains x" }\n```\n',
+            1,
+        )
+    )
     invoke("init")
     commit(repository, ".")
     legacy = repository / ".wayfinder/execution/approval.json"
@@ -150,6 +159,7 @@ def test_installed_bundle_uses_own_environment_and_assets(tmp_path, repo_factory
     invoke("worktrees", "--approve", "--yes")
     assert legacy.read_text() == "untouched legacy approval"
     before = invoke("status", checkout=linked)
+    assert "0 of 2 verified" in before
     assert "wi-01 [pending]: Latest approved title" in before
     assert "wi-02 [pending]" in before
     assert "prerequisites: wi-01" in before
@@ -158,6 +168,9 @@ def test_installed_bundle_uses_own_environment_and_assets(tmp_path, repo_factory
     invoke("run", "--dry-run", "--runner-command", worker)
     output = invoke("run", "--yes", "--runner-command", worker)
     assert "waiting for manual commits" in output
+    assert "1 of 2 verified" in output
+    assert "How to test wi-01: Latest approved title" in output
+    assert "How to test wi-02" not in output
     state_file = next(state_path(repository, "approval.json").parent.glob("*/run.json"))
     state_bytes = state_file.read_bytes()
     status = invoke("status", checkout=linked)
@@ -169,8 +182,19 @@ def test_installed_bundle_uses_own_environment_and_assets(tmp_path, repo_factory
     assert state["items"]["wi-01"]["status"] == "done"
     assert state["items"]["wi-02"]["status"] == "pending"
     first = Path(state["items"]["wi-01"]["path"])
+    verify = tomllib.loads(item.read_text().split("```")[1].removeprefix("toml"))["verify_command"]
+    for text in (output, status):
+        assert f"Worktree: {first}" in text
+        assert f"Automated verification passed: {verify}" in text
+        assert "Manual check (not run by Wayfinder):" in text
+        assert "1. Open wi-01.txt" in text
+        assert "Expected: The file contains x" in text
     commit(first, "wi-01.txt")
-    invoke("run", "--yes", "--runner-command", worker)
+    resumed = invoke("run", "--yes", "--runner-command", worker)
+    assert "2 of 2 verified" in resumed
+    assert "How to test wi-02" in resumed
+    assert "No manual check recorded" in resumed
+    assert "How to test wi-01" not in resumed
     state = json.loads(state_file.read_text())
     second = Path(state["items"]["wi-02"]["path"])
     assert state["items"]["wi-02"]["status"] == "done"
@@ -197,6 +221,25 @@ def test_status_does_not_share_state_with_a_separate_clone(repo_factory, tmp_pat
     assert main(["status", "--path", str(clone)]) == 1
     assert "No reviewed execution approval" in capsys.readouterr().err
     assert not state_path(clone, "approval.json").parent.exists()
+
+
+def test_status_can_review_completed_work_from_an_older_approval(repo_factory, worker, capsys):
+    root = repo_factory()
+    args = ["--path", str(root)]
+    assert main(["worktrees", "--approve", "--yes", *args]) == 0
+    path = state_path(root, "approval.json")
+    approval = json.loads(path.read_text())
+    del approval["items"][0]["verify_command"]
+    del approval["items"][0]["manual_check"]
+    path.write_text(json.dumps(approval))
+    assert main(["run", "--yes", "--runner-command", worker, *args]) == 0
+    capsys.readouterr()
+
+    assert main(["status", *args]) == 0
+    output = capsys.readouterr().out
+    assert "1 of 1 verified" in output
+    assert "How to test wi-01" in output
+    assert "command unavailable in this approval record" in output
 
 
 def test_private_helper_confirmation_and_error_paths(repo_factory, worker, monkeypatch, capsys):
