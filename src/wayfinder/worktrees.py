@@ -9,11 +9,13 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from wayfinder.execution import (
+    BRIEF_PATH,
     Plan,
     WorkItem,
     atomic_write,
     context_paths,
     git,
+    git_common_dir,
     require_approval,
     require_input_contents,
 )
@@ -66,7 +68,18 @@ def _branch_name(item: WorkItem) -> str:
 
 
 def propose(plan: Plan, repo: Path) -> list[Proposal]:
-    base = repo.parent / f"{repo.name}.worktrees"
+    # Git lists the main worktree first, even when called from a linked worktree.
+    result = git(["worktree", "list", "--porcelain", "-z"], repo)
+    field, separator, _ = result.stdout.partition("\0")
+    main = Path(field.removeprefix("worktree "))
+    if (
+        result.returncode
+        or not separator
+        or not field.startswith("worktree ")
+        or not main.is_absolute()
+    ):
+        raise RuntimeError(f"Cannot locate the main Git worktree: {result.stderr.strip()}")
+    base = main.parent / f"{main.name}.worktrees"
     goal = _slug(plan.goal)
     branches = {item.id: f"{_branch_name(item)}-{plan.digest[:12]}" for item in plan.items}
     return [
@@ -143,17 +156,12 @@ def _validate(prop: Proposal, owned: Ownership, repo: Path) -> None:
             raise RuntimeError(f"Recorded worktree is missing or mismatched: {prop.path}")
         branch = git(["symbolic-ref", "--short", "HEAD"], prop.path)
         root = git(["rev-parse", "--show-toplevel"], prop.path)
-        common = git(["rev-parse", "--git-common-dir"], prop.path)
-        expected = git(["rev-parse", "--git-common-dir"], repo)
         if (
             branch.returncode
             or root.returncode
-            or common.returncode
-            or expected.returncode
             or branch.stdout.strip() != prop.branch
             or Path(root.stdout.strip()).resolve() != prop.path.resolve()
-            or (prop.path / common.stdout.strip()).resolve()
-            != (repo / expected.stdout.strip()).resolve()
+            or git_common_dir(prop.path) != git_common_dir(repo)
         ):
             raise RuntimeError(f"Worktree Git identity changed: {prop.path}")
     elif (
@@ -183,8 +191,8 @@ def create(plan: Plan, proposals: list[Proposal], repo: Path) -> list[Path]:
             plan.runtime_path(repo, "worktrees.json"), owned.model_dump_json(indent=2) + "\n"
         )
         require_input_contents(prop.path, plan)
-        target = prop.path / ".automagic"
-        target.mkdir(parents=True, exist_ok=True)
-        (target / "BRIEF.md").write_text(brief(plan, prop))
+        target = prop.path / BRIEF_PATH
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(brief(plan, prop))
         created.append(prop.path)
     return created

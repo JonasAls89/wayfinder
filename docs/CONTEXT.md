@@ -17,3 +17,4 @@ Current operating contract: [Current workflow only](adr/0018-current-workflow-on
 Public plugin identity: [Wayfinder](adr/0020-wayfinder-plugin-namespace.md).
 Runtime and state namespace: [Complete Wayfinder rename](adr/0021-complete-wayfinder-rename.md).
 Public skill names: [Explicit CLI-safe commands](adr/0022-cli-safe-skill-names.md).
+Shared execution state: [Clone-local execution state](adr/0023-clone-local-execution-state.md).
