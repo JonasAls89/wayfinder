@@ -28,6 +28,11 @@ disable-model-invocation: true
    state/logs outside worktrees, verifies changes and checks approved scope/limits.
    Missing verification, failed checks, changed input and no-change agent exits
    cannot count as completion. Report errors and failure logs explicitly.
+   Present each verified item's **How to test** card in the chat handoff:
+   worktree, passed command, and approved manual steps with the expected result
+   when provided. Label manual steps as not run by Wayfinder. If the run output
+   is no longer available, use the same helper with `status --path <repository>`
+   to recover the cards and progress from the latest approved snapshot.
 5. Agents leave implementation and formatter fixes uncommitted, preserving
    staging. Dependents pause until prerequisite changes are manually reviewed
    and committed; independent work continues. Report pending commit requirements

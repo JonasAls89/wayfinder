@@ -141,10 +141,20 @@ class Metadata(BaseModel):
         return value
 
 
-class WorkItem(Metadata):
+class ManualCheck(Metadata):
+    steps: list[str] = Field(min_length=1)
+    expected: str = Field(min_length=1)
+
+
+class ApprovedItem(Metadata):
     id: str = Field(pattern=_ID)
     title: str = Field(min_length=1)
     depends_on: list[str]
+    verify_command: str | None = Field(default=None, min_length=1)
+    manual_check: ManualCheck | None = None
+
+
+class WorkItem(ApprovedItem):
     files: list[str] = Field(min_length=1)
     est_lines: int = Field(gt=0)
     acceptance_criteria: list[str] = Field(min_length=1)
@@ -166,12 +176,6 @@ class Index(Metadata):
     sources: list[str] = Field(min_length=1)
     items: list[str] = Field(min_length=1)
     blockers: list[str]
-
-
-class ApprovedItem(Metadata):
-    id: str = Field(pattern=_ID)
-    title: str = Field(min_length=1)
-    depends_on: list[str]
 
 
 class Approval(Metadata):
@@ -347,7 +351,13 @@ def approve(root: Path, plan: Plan) -> None:
         base=plan.base,
         goal=plan.goal,
         items=[
-            ApprovedItem(id=item.id, title=item.title, depends_on=item.depends_on)
+            ApprovedItem(
+                id=item.id,
+                title=item.title,
+                depends_on=item.depends_on,
+                verify_command=item.verify_command,
+                manual_check=item.manual_check,
+            )
             for item in plan.items
         ],
     )
