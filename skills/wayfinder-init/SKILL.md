@@ -1,6 +1,6 @@
 ---
 name: wayfinder-init
-description: Set up repository docs, GitHub security configuration and language/framework-aware pre-commit checks.
+description: Set up repository docs, GitHub security, pre-commit checks and optional Gherkin and mutation testing.
 disable-model-invocation: true
 ---
 
@@ -50,7 +50,10 @@ uv run --project <plugin-root> --locked python <plugin-root>/scripts/helper.py i
    cooldown for each entry; security updates are not delayed by it.
    With no package manifests, retain only the
    Actions baseline and report package updates as not yet configured.
-6. Validate the final hook configuration with the bundle's existing prek:
+6. Ask whether to adopt Gherkin and mutation testing for the target stack. If
+   requested or already in use, follow the [testing setup guide](references/testing.md)
+   before proposing changes. Report whether each check was configured and run.
+7. Validate the final hook configuration with the bundle's existing prek:
 
    ```sh
    uv run --project <plugin-root> --locked prek --cd <repository> validate-config .pre-commit-config.yaml
@@ -63,7 +66,7 @@ uv run --project <plugin-root> --locked python <plugin-root>/scripts/helper.py i
    Never stage or commit for the user. Keep zizmor's default audits enabled;
    exemptions require separate justification and approval
    ([configuration](https://docs.zizmor.sh/configuration/)).
-7. Completion means the generated/merged configs are reviewed, hook syntax is
+8. Completion means the generated/merged configs are reviewed, hook syntax is
    valid, and pinned zizmor remains present. State whether hooks were installed
    and run; a declined setup step is not a completed step.
    Show `/wayfinder-intent` as the next user invocation. Do not start planning,

@@ -68,7 +68,7 @@ Wayfinder does not install or vendor it.
 
 | Skill | What it does |
 |---|---|
-| [/wayfinder-init](skills/wayfinder-init/SKILL.md) | Docs, GitHub configs and guided pre-commit setup. |
+| [/wayfinder-init](skills/wayfinder-init/SKILL.md) | Docs, GitHub configs, guided pre-commit setup and optional Gherkin and mutation testing. |
 | [/wayfinder-context](skills/wayfinder-context/SKILL.md) | Refreshes the managed context index and validates active document size and relative links. |
 | [/wayfinder-intent](skills/wayfinder-intent/SKILL.md) | Captures high-level project purpose, users, outcomes, scope and constraints in root `INTENT.md`. |
 | [/wayfinder-worktrees](skills/wayfinder-worktrees/SKILL.md) | Proposes bounded work from approved design, then offers approval and creation separately. |
@@ -82,7 +82,8 @@ not start planning, create branches or launch agents.
 1. Apply the [documentation/setup assets](skills/wayfinder-init/assets/), including
    `.github/dependabot.yml`, `.github/zizmor.yml` and `.pre-commit-config.yaml`.
    Pinned zizmor checks and weekly Actions updates with a 7-day cooldown are included.
-   Init proposes stack-specific hooks and package updates from actual manifests.
+   Init proposes stack-specific hooks and package updates from actual manifests,
+   and can guide opt-in [Gherkin and mutation testing setup](skills/wayfinder-init/references/testing.md).
    No application/CI/dependency scaffolding; Git-hook installation and execution
    require confirmation.
 2. Capture intent with `/wayfinder-intent`. Confirm its proposed edits;
