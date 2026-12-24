@@ -6,6 +6,7 @@ Domain language: [Glossary](../GLOSSARY.md).
 
 <!-- wayfinder:context:start -->
 - [Guardrails](GUARDRAILS.md)
+- [Testing Wayfinder](TESTING.md)
 - [Architecture decision records](adr/0000-template.md)
 - [AGENTS.md](../AGENTS.md)
 - [INTENT.md](../INTENT.md)
