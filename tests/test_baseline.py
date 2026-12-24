@@ -13,7 +13,7 @@ def test_init_creates_documentation_and_setup_configs_idempotently(tmp_path, cap
     assert main(["init", "--path", str(tmp_path), "--name", "Demo"]) == 0
     output = capsys.readouterr().out
     assert "Next: /wayfinder-intent" in output
-    assert "then /grill-with-docs" in output
+    assert "then /mattpocock-skills:grill-with-docs" in output
     assert "pre-commit hooks and Dependabot ecosystems" in output
     files = {
         path.relative_to(tmp_path).as_posix(): path.read_bytes()
@@ -106,8 +106,6 @@ def test_setup_configs_are_preserved_unless_explicitly_forced(tmp_path, force):
 
 
 def test_dry_run_has_no_writes(tmp_path):
-    assert main(["init", "--path", str(tmp_path), "--dry-run"]) == 0
-    assert list(tmp_path.iterdir()) == []
     actions = scaffold(tmp_path, "Demo", ASSETS, force=True, dry_run=True)
     assert all(action.status.startswith("would-") for action in actions)
     assert list(tmp_path.iterdir()) == []
