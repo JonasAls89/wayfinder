@@ -11,14 +11,27 @@ requires = ["uv_build>=0.8,<0.12"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pytest", "pytest-cov", "ruff", "bandit[toml]", "prek"]
+dev = ["pytest", "pytest-bdd", "pytest-cov", "ruff", "bandit[toml]", "prek"]
+mutation = ["mutmut>=3.10,<4"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
+testpaths = ["tests"]
 addopts = ["--cov=wayfinder", "--cov=scripts", "--cov-report=term-missing"]
 
 [tool.coverage.report]
 fail_under = 90
+
+[tool.mutmut]
+source_paths = ["src/"]
+on_dependency_change = "rerun"
+pytest_add_cli_args = ["--no-cov"]
+pytest_add_cli_args_test_selection = [
+    "tests/",
+    "--ignore=tests/test_npm.py",
+    "--ignore=tests/test_plugin.py",
+]
+also_copy = [".pre-commit-config.yaml", "scripts/", "skills/"]
 
 [tool.ruff]
 line-length = 100
@@ -31,4 +44,4 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
 "tests/**" = ["S101", "S603", "S607"]
 
 [tool.bandit]
-exclude_dirs = ["tests", ".venv"]
+exclude_dirs = ["tests", ".venv", "mutants"]
